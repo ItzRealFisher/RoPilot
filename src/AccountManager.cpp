@@ -199,35 +199,43 @@ void AccountManager::Save(const std::string& password, const std::string& salt) 
 
     std::string jsonStr = j.dump(4);
 
+    std::string encrypted;
     if (!usePwd.empty() && !useSalt.empty()) {
         try {
-            std::string encrypted = Crypto::EncryptAES(jsonStr, usePwd, useSalt);
-            std::ofstream file(m_FilePath, std::ios::binary);
-            if (file.is_open()) {
-                file.write(encrypted.c_str(), encrypted.size());
-                file.close();
-                try {
-                    std::filesystem::copy(m_FilePath, m_FilePath + ".bak", std::filesystem::copy_options::overwrite_existing);
-                } catch (...) {}
-            }
-        } catch (...) {}
+            encrypted = Crypto::EncryptAES(jsonStr, usePwd, useSalt);
+        } catch (...) { return; }
     } else {
-        DATA_BLOB DataIn;
-        DATA_BLOB DataOut;
-        DataIn.pbData = (BYTE*)jsonStr.c_str();
-        DataIn.cbData = (DWORD)jsonStr.length();
+        DATA_BLOB in = {};
+        DATA_BLOB out = {};
+        in.pbData = reinterpret_cast<BYTE*>(jsonStr.data());
+        in.cbData = static_cast<DWORD>(jsonStr.size());
+        if (!CryptProtectData(&in, L"RoPilot Encrypted Accounts", NULL, NULL, NULL, 0, &out)) return;
+        encrypted.assign(reinterpret_cast<char*>(out.pbData), out.cbData);
+        LocalFree(out.pbData);
+    }
 
-        if (CryptProtectData(&DataIn, L"RoPilot Encrypted Accounts", NULL, NULL, NULL, 0, &DataOut)) {
-            std::ofstream file(m_FilePath, std::ios::binary);
-            if (file.is_open()) {
-                file.write((char*)DataOut.pbData, DataOut.cbData);
-                file.close();
-                try {
-                    std::filesystem::copy(m_FilePath, m_FilePath + ".bak", std::filesystem::copy_options::overwrite_existing);
-                } catch (...) {}
-            }
-            LocalFree(DataOut.pbData);
-        }
+    // Stage changes separately; neither a failed write nor encryption failure
+    // may destroy the only usable copy of an account or its DPAPI credentials.
+    namespace fs = std::filesystem;
+    const fs::path target(m_FilePath);
+    const fs::path staged(m_FilePath + ".tmp");
+    const fs::path backup(m_FilePath + ".bak");
+    std::error_code ec;
+    {
+        std::ofstream output(staged, std::ios::binary | std::ios::trunc);
+        if (!output) return;
+        output.write(encrypted.data(), static_cast<std::streamsize>(encrypted.size()));
+        output.flush();
+        if (!output.good()) { output.close(); fs::remove(staged, ec); return; }
+    }
+    if (fs::exists(target, ec)) {
+        ec.clear();
+        fs::copy_file(target, backup, fs::copy_options::overwrite_existing, ec);
+        if (ec) { fs::remove(staged, ec); return; }
+    }
+    if (!MoveFileExA(staged.string().c_str(), target.string().c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        fs::remove(staged, ec);
     }
 }
 
