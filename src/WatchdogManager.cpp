@@ -497,7 +497,10 @@ void WatchdogManager::Tick(int rejoinDelay, int maxRetries, bool autoRejoinEnabl
                     }
 
                     if (!alive) {
-                        if (m_deliberatelyStopped.find(state.Cookie) != m_deliberatelyStopped.end()) {
+                        // An externally terminated process is ambiguous on Windows.
+                        // Only rejoin when Roblox provides positive evidence of a crash.
+                        const bool confirmedCrash = CheckCrashDialog(state.ProcessId);
+                        if (!confirmedCrash || m_deliberatelyStopped.find(state.Cookie) != m_deliberatelyStopped.end()) {
                             state.Status = WatchdogStatus::Idle;
                             state.ProcessId = 0;
                             if (statusCb) statusCb(state.Cookie, 0, 0);
@@ -533,8 +536,11 @@ void WatchdogManager::Tick(int rejoinDelay, int maxRetries, bool autoRejoinEnabl
     }
 
     for (const auto& cookie : cookiesToLaunch) {
-        if (m_launchCallback) {
-            m_launchCallback(cookie);
+        std::function<void(const std::string&)> launch;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (m_deliberatelyStopped.count(cookie) == 0) launch = m_launchCallback;
         }
+        if (launch) launch(cookie);
     }
 }
