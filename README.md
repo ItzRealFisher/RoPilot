@@ -61,3 +61,10 @@ This project wouldn't exist without the original [Roblox Account Manager (RAM)](
 If you run into any weird bugs, have feature ideas, or just want to chat, feel free to reach out!
 
 **Discord:** `vxxn.`
+
+## Fisher fork development status
+This fork is developed at [ItzRealFisher/RoPilot](https://github.com/ItzRealFisher/RoPilot). Development of v1.1.0 is underway on the `feature/v1.1.0-safe-development` branch. **There is no verified v1.1.0 release yet.** The original developer is [NotVeen](https://github.com/NotVeen/RoPilot); existing credits and GPL-3.0 remain in place.
+
+Before switching executables, read [UPGRADING.md](UPGRADING.md). The existing build requires its WebView2 loader DLL; the single-executable pipeline is being validated, not advertised as complete.
+
+See [CHANGELOG.md](CHANGELOG.md) for confirmed development changes and remaining work.
