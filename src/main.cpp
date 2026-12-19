@@ -1214,7 +1214,7 @@ void ProcessWebMessage(const std::string& msg) {
             g_pendingUpdateUrl = ""; // Prevent double-trigger
             
             std::thread([url]() {
-                std::string zipPath = "update.zip";
+                std::string zipPath = "RoPilot.download";
                 bool success = Updater::DownloadUpdate(url, zipPath, [](int percent) {
                     json jOut;
                     jOut["action"] = "update_progress";
@@ -2092,6 +2092,7 @@ g_webview->NavigateToString(s2ws(html).c_str());
                                      }
                                     
                                     if (g_showChangelog) {
+                                        Updater::MarkReady();
                                         std::ifstream clog("changelog.txt");
                                         if (clog.is_open()) {
                                             std::stringstream buffer;

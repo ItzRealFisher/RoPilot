@@ -14,6 +14,7 @@ public:
     // Downloads update. callback takes (progress_percentage). Returns true if success.
     static bool DownloadUpdate(const std::string& url, const std::string& destPath, void (*progressCallback)(int));
     
-    // Applies the downloaded ZIP update via a background script and exits the app.
-    static void ApplyUpdate(const std::string& zipPath);
+    // Applies the verified executable update via a background script and exits the app.
+    static void ApplyUpdate(const std::string& exePath);
+    static void MarkReady();
 };
