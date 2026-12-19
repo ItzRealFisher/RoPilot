@@ -15,7 +15,7 @@ if %errorlevel% neq 0 (
     )
 )
 if not exist "build" mkdir build
-if not exist "build\\Microsoft.Web.WebView2.1.0.3856.49\\build\\native\\x86\\WebView2LoaderStatic.lib" (
+if not exist "build\Microsoft.Web.WebView2.1.0.3856.49\build\native\x86\WebView2LoaderStatic.lib" (
     echo ERROR: WebView2LoaderStatic.lib missing. CI restores Microsoft.Web.WebView2 via NuGet.
     exit /b 1
 )
