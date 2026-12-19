@@ -39,6 +39,8 @@ inline const std::string UI_DASHBOARD = R"DASH(
     const labelDest=()=>{dest.hidden=mode.value==="normal";dest.placeholder=({place:"Enter Place ID",private:"Roblox private server link",player:"Enter username"})[mode.value]||"";dest.setAttribute("aria-label",dest.placeholder||"Destination");save.style.display=mode.value==="player"?"":"none";};
     const selected=()=>typeof currentAccounts==="undefined"?null:currentAccounts.find(a=>String(a.UserId)===account.value);
     const hideIdentity=()=>!!document.getElementById("setting-hide-identity")?.checked;
+    const mainName="ItzOnlyFisher";
+    const eligible=a=>a.Status===0 && a.Username?.toLowerCase()!==mainName.toLowerCase();
     let signature="";
     const refresh = () => {
         const entries=typeof currentAccounts==="undefined"?[]:currentAccounts;
@@ -53,6 +55,11 @@ inline const std::string UI_DASHBOARD = R"DASH(
         const a=selected();
         launchButton.disabled=!a || [1,2,3,5].includes(a.Status);
         friends.disabled=!a;
+        joinMain.disabled=!a || !eligible(a);
+        const count=entries.filter(eligible).length;
+        joinAllMain.disabled=count===0;
+        joinMain.textContent=hideIdentity()?"Join main account":"Join "+mainName;
+        joinAllMain.textContent=(hideIdentity()?"Join all to main account":"Join all to "+mainName)+" ("+count+")";
         launchButton.title=a&&[1,2,3,5].includes(a.Status)?"Stop the selected account before launching again.":"Launch selected account";
     };
     const validName=name=>/^[A-Za-z0-9_]{3,20}$/.test(name);
@@ -77,6 +84,9 @@ inline const std::string UI_DASHBOARD = R"DASH(
             case "player":joinName(cleaned());break;
         }
     });
+    const joinMain=btn("Join "+mainName,()=>joinName(mainName));
+    const joinAllMain=btn("Join all to "+mainName,()=>send({action:"join_all_player",followUsername:mainName}));
+    joinAllMain.title="Queue offline accounts only; skip the main account, invalid sessions and running clients.";
     const friends=btn("Friends",()=>{
         const a=selected();if(!a){status("Select an account first.");return;}
         if(typeof window.openUtilityModal!=="function"){status("Friends panel unavailable.");return;}
@@ -130,7 +140,9 @@ inline const std::string UI_DASHBOARD = R"DASH(
     dest.addEventListener("keydown",e=>{if(e.key==="Enter"&&!launchButton.disabled)launchButton.click();});
     document.getElementById("setting-hide-identity")?.addEventListener("change",()=>{refresh();renderFavourites();});
     row.append(account,mode,dest,launchButton,friends,save);
-    section.append(top,row,chips);grid.parentNode.insertBefore(section,grid);
+    const mainRow=el("div",null,"display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px");
+    mainRow.append(joinMain,joinAllMain,el("span","Offline accounts only; existing Roblox windows stay open.","font-size:12px;color:var(--text-muted)"));
+    section.append(top,row,mainRow,chips);grid.parentNode.insertBefore(section,grid);
     labelDest();refresh();renderFavourites();
     send({action:"get_favourites"});
 })();

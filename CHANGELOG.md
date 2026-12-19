@@ -1,3 +1,14 @@
+# RoPilot v1.1.3
+
+- Add "Join ItzOnlyFisher" for the selected offline account.
+- Add "Join all to ItzOnlyFisher" with an eligible-account count and the existing serialized launch mechanism.
+- Skip the target account, already running/launching accounts, pending rejoins and invalid sessions; no existing Roblox window is terminated.
+- Continue respecting Roblox join permissions and server capacity.
+- Preserve account storage, encryption, per-account graphics and anti-AFK settings. No change to anti-AFK implementation.
+- Live join and updater behavior require Windows runtime testing.
+
+---
+
 # RoPilot v1.1.2
 
 - Add a visible Quick Launch panel to the main Accounts page with an account selector, normal launch, Place ID, private server and username modes.

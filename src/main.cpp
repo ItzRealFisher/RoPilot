@@ -724,6 +724,27 @@ void ProcessWebMessage(const std::string& msg) {
                 SendStatusMessage("Failed to add account. Invalid cookie?", true);
             }
         }
+        else if (action == "join_all_player") {
+            if (!g_running) return;
+            const std::string target = j.value("followUsername", "");
+            if (!QuickJoin::ValidName(target)) {
+                SendStatusMessage("Enter a valid Roblox username.", true);
+                return;
+            }
+            int queued = 0;
+            for (const auto& acc : g_accountManager.GetAccounts()) {
+                if (_stricmp(acc.Info.Username.c_str(), target.c_str()) == 0 ||
+                    acc.Status != 0 || acc.Cookie.empty() ||
+                    (acc.ProcessId != 0 && IsProcessRunning(acc.ProcessId))) continue;
+                json request = {{"action", "launch"}, {"cookie", acc.Cookie},
+                    {"followUsername", target}, {"lowestGraphics", acc.LowestGraphics},
+                    {"antiAfk", acc.AntiAFK}, {"fflagOptimization", acc.FFlagOptimization}};
+                ProcessWebMessage(request.dump());
+                ++queued;
+            }
+            SendStatusMessage(queued ? "Queued " + std::to_string(queued) + " offline account(s). Roblox join permissions and server capacity still apply." :
+                "No eligible offline accounts to join.", queued == 0);
+        }
         else if (action == "launch") {
             std::string cookie = j.value("cookie", "");
             const bool watchdogRejoin = j.value("watchdogRejoin", false);
@@ -757,7 +778,8 @@ void ProcessWebMessage(const std::string& msg) {
                         SendStatusMessage("Account is already launching.", true);
                         return;
                     }
-                    if (following && followUserId == std::to_string(acc.Info.UserId)) {
+                    if (following && ((!followUserId.empty() && followUserId == std::to_string(acc.Info.UserId)) ||
+                        (!followUsername.empty() && _stricmp(followUsername.c_str(), acc.Info.Username.c_str()) == 0))) {
                         SendStatusMessage("You cannot join yourself.", true);
                         return;
                     }
