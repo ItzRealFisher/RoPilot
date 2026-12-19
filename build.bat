@@ -15,10 +15,14 @@ if %errorlevel% neq 0 (
     )
 )
 if not exist "build" mkdir build
+if not exist "build\\Microsoft.Web.WebView2.1.0.3856.49\\build\\native\\x86\\WebView2LoaderStatic.lib" (
+    echo ERROR: WebView2LoaderStatic.lib missing. CI restores Microsoft.Web.WebView2 via NuGet.
+    exit /b 1
+)
 
 rc.exe /fo build\app.res res\app.rc
 
-cl.exe /EHsc /MD /O2 /std:c++17 /DUNICODE /D_UNICODE /I vendor\webview2\include /I vendor src\main.cpp src\AccountManager.cpp src\SettingsManager.cpp src\Updater.cpp src\Launcher.cpp src\RobloxAPI.cpp src\BrowserLogin.cpp src\HandleCloser.cpp src\ActiveClientLock.cpp src\Optimizer.cpp src\DiscordRPC.cpp src\Crypto.cpp src\WatchdogManager.cpp src\WebhookManager.cpp build\app.res /link winhttp.lib ole32.lib advapi32.lib shell32.lib shlwapi.lib user32.lib gdi32.lib crypt32.lib psapi.lib bcrypt.lib dwmapi.lib vendor\WebView2Loader.dll.lib /SUBSYSTEM:WINDOWS /OUT:RoPilot.exe /pdb:build\RoPilot.pdb
+cl.exe /EHsc /MT /O2 /std:c++17 /DUNICODE /D_UNICODE /I vendor\webview2\include /I vendor src\main.cpp src\AccountManager.cpp src\SettingsManager.cpp src\Updater.cpp src\Launcher.cpp src\RobloxAPI.cpp src\BrowserLogin.cpp src\HandleCloser.cpp src\ActiveClientLock.cpp src\Optimizer.cpp src\DiscordRPC.cpp src\Crypto.cpp src\WatchdogManager.cpp src\WebhookManager.cpp build\app.res /link winhttp.lib ole32.lib advapi32.lib shell32.lib shlwapi.lib user32.lib gdi32.lib crypt32.lib psapi.lib bcrypt.lib dwmapi.lib build\Microsoft.Web.WebView2.1.0.3856.49\build\native\x86\WebView2LoaderStatic.lib /SUBSYSTEM:WINDOWS /OUT:RoPilot.exe /pdb:build\RoPilot.pdb
 
 if %errorlevel% neq 0 (
     echo Build failed!
