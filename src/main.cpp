@@ -14,6 +14,7 @@
 #include "Optimizer.h"
 #include "DiscordRPC.h"
 #include "UI_Frontend.h"
+#include "QuickJoin.h"
 #include "SettingsManager.h"
 #include "Crypto.h"
 #include "Updater.h"
@@ -373,7 +374,20 @@ void ProcessWebMessage(const std::string& msg) {
         auto j = json::parse(msg);
         std::string action = j.value("action", "");
         
-        if (action == "add_browser") {
+        if (action == "get_favourites" || action == "save_favourites") {
+            auto favourites = QuickJoin::LoadFavourites();
+            if (action == "save_favourites") {
+                auto next = j.value("names", json::array());
+                if (!QuickJoin::SaveFavourites(next)) {
+                    SendStatusMessage("Could not save favourites.", true);
+                } else {
+                    favourites = QuickJoin::LoadFavourites();
+                }
+            }
+            auto script = "if(window.onQuickJoinFavourites) window.onQuickJoinFavourites(" + favourites.dump() + ");";
+            PostMessage(g_hWnd, WM_APP + 3, (WPARAM)new std::string(script), 0);
+        }
+        else if (action == "add_browser") {
             BrowserLogin::OpenLoginBrowser(g_webviewEnv.Get(), [](const std::string& cookie) {
                 if (!cookie.empty()) {
                     if (g_accountManager.AddAccount(cookie)) {
@@ -515,10 +529,10 @@ void ProcessWebMessage(const std::string& msg) {
                         else if (c == '\'') escaped += "\\\'";
                         else escaped += c;
                     }
-                    std::string js = "if(window.onReceiveFriends) window.onReceiveFriends('" + escaped + "');";
+                    std::string js = "if(window.onReceiveFriends) window.onReceiveFriends(" + json(outJson).dump() + "," + json(userId).dump() + ");";
                     PostMessage(g_hWnd, WM_APP + 3, (WPARAM)new std::string(js), 0);
                 } else {
-                    std::string js = "if(window.onReceiveFriendsError) window.onReceiveFriendsError();";
+                    std::string js = "if(window.onReceiveFriendsError) window.onReceiveFriendsError(" + json(userId).dump() + ");";
                     PostMessage(g_hWnd, WM_APP + 3, (WPARAM)new std::string(js), 0);
                 }
             }).detach();
@@ -712,8 +726,14 @@ void ProcessWebMessage(const std::string& msg) {
             std::string placeId = j.value("placeId", "");
             std::string linkCode = j.value("linkCode", "");
             std::string passedJobId = j.value("jobId", "");
+            std::string followUserId = j.value("followUserId", "");
+            std::string followUsername = j.value("followUsername", "");
+            bool following = !followUserId.empty() || !followUsername.empty();
+            if (following) {
+                placeId.clear(); linkCode.clear(); passedJobId.clear();
+            }
             bool forceRejoin = j.value("forceRejoin", false);
-            bool joinLowServer = j.value("joinLowServer", false);
+            bool joinLowServer = !following && j.value("joinLowServer", false);
             bool lowestGraphics = j.value("lowestGraphics", false);
             bool antiAfk = j.value("antiAfk", false);
             std::string fflagOpt = j.value("fflagOptimization", "Default");
@@ -721,10 +741,20 @@ void ProcessWebMessage(const std::string& msg) {
             g_accountManager.SetActiveAntiAFK(cookie, antiAfk);
             
             bool alreadyRunning = false;
+            bool knownAccount = false;
             DWORD existingPid = 0;
             std::string username = "Account";
             for (const auto& acc : g_accountManager.GetAccounts()) {
                 if (acc.Cookie == cookie) {
+                    knownAccount = true;
+                    if (acc.Status == 1) {
+                        SendStatusMessage("Account is already launching.", true);
+                        return;
+                    }
+                    if (following && followUserId == std::to_string(acc.Info.UserId)) {
+                        SendStatusMessage("You cannot join yourself.", true);
+                        return;
+                    }
                     username = acc.Info.Username;
                     if (acc.ProcessId != 0 && IsProcessRunning(acc.ProcessId)) {
                         alreadyRunning = true;
@@ -733,6 +763,7 @@ void ProcessWebMessage(const std::string& msg) {
                     break;
                 }
             }
+            if (!knownAccount) { SendStatusMessage("Select a valid account.", true); return; }
             if (alreadyRunning) {
                 if (forceRejoin && existingPid != 0) {
                     HANDLE hProc = OpenProcess(PROCESS_TERMINATE, FALSE, existingPid);
@@ -753,10 +784,17 @@ void ProcessWebMessage(const std::string& msg) {
             g_accountManager.UpdateAccountProcess(cookie, 1, 0);
             PostMessage(g_hWnd, WM_APP + 2, 0, 0);
 
-            std::thread([cookie, placeId, linkCode, username, joinLowServer, lowestGraphics, fflagOpt, passedJobId]() {
+            std::thread([cookie, placeId, linkCode, username, joinLowServer, lowestGraphics, fflagOpt, passedJobId, following, followUsername, followUserId]() mutable {
                 static std::mutex launchMutex;
                 std::lock_guard<std::mutex> lock(launchMutex);
                 
+                if (following && followUserId.empty()) followUserId = QuickJoin::ResolveUsername(followUsername);
+                if (following && (!std::regex_match(followUserId, std::regex("[1-9][0-9]{0,18}")))) {
+                    g_accountManager.UpdateAccountProcess(cookie, 0, 0);
+                    SendStatusMessage("Player not found or invalid username.", true);
+                    PostMessage(g_hWnd, WM_APP + 2, 0, 0);
+                    return;
+                }
                 std::string jobId = passedJobId;
                 if (jobId.empty() && joinLowServer && !placeId.empty()) {
                     jobId = RobloxAPI::GetLowestServer(placeId, cookie);
@@ -765,7 +803,7 @@ void ProcessWebMessage(const std::string& msg) {
                 std::string launchError;
                 DWORD outPID = 0;
                 std::string resolvedPlaceId = "";
-                if (Launcher::LaunchAccount(cookie, placeId, linkCode, jobId, launchError, outPID, lowestGraphics, fflagOpt, &resolvedPlaceId)) {
+                if (Launcher::LaunchAccount(cookie, placeId, linkCode, jobId, launchError, outPID, lowestGraphics, fflagOpt, &resolvedPlaceId, followUserId)) {
                     g_accountManager.UpdateAccountProcess(cookie, 2, outPID);
 
                     std::string userIdStr = "";
@@ -779,7 +817,7 @@ void ProcessWebMessage(const std::string& msg) {
                             break;
                         }
                     }
-                    WatchdogManager::GetInstance().OnAccountLaunched(cookie, username, userIdStr, outPID, userPlaceId, userGameName);
+                    if (!following) WatchdogManager::GetInstance().OnAccountLaunched(cookie, username, userIdStr, outPID, userPlaceId, userGameName);
 
                     if (!resolvedPlaceId.empty()) {
                         // If account placeId was empty AND account has matching private server link, update it
@@ -822,7 +860,7 @@ void ProcessWebMessage(const std::string& msg) {
                     }
                     
                     std::lock_guard<std::mutex> toastLock(g_toastMutex);
-                    std::string successMsg = username + " launched successfully!";
+                    std::string successMsg = following ? "Join request sent to Roblox. Access depends on join permissions." : username + " launched successfully!";
                     if (g_settingsManager.GetSettings().Language == "id") {
                         successMsg = username + " berhasil diluncurkan!";
                     }
@@ -860,7 +898,7 @@ void ProcessWebMessage(const std::string& msg) {
                         }
                     }
                     g_toastQueue.push_back({launchError, true});
-                    ERROR_LOG("Launch Error for " << cookie << ": " << launchError);
+                    ERROR_LOG("Launch Error: " << launchError);
                 }
                 PostMessage(g_hWnd, WM_APP + 2, 0, 0);
             }).detach();

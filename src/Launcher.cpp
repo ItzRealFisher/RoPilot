@@ -384,7 +384,7 @@ namespace Launcher {
         } catch(...) {}
     }
 
-    bool LaunchAccount(const std::string& cookie, const std::string& placeId, const std::string& linkCode, const std::string& jobId, std::string& outError, DWORD& outPID, bool lowestGraphics, const std::string& fflagOpt, std::string* outResolvedPlaceId) {
+    bool LaunchAccount(const std::string& cookie, const std::string& placeId, const std::string& linkCode, const std::string& jobId, std::string& outError, DWORD& outPID, bool lowestGraphics, const std::string& fflagOpt, std::string* outResolvedPlaceId, const std::string& followUserId) {
         std::lock_guard<std::mutex> lock(g_launchMutex);
         ApplyLowestGraphicsSettings(lowestGraphics);
         
@@ -426,7 +426,8 @@ namespace Launcher {
             return false;
         }
 
-        std::string uri = "roblox-player:1+launchmode:play+gameinfo:" + ticket;
+        const bool openApp = placeId.empty() && linkCode.empty() && followUserId.empty();
+        std::string uri = std::string("roblox-player:1+launchmode:") + (openApp ? "app" : "play") + "+gameinfo:" + ticket;
         std::string localPlaceId = placeId;
         std::string extractedLinkCode = linkCode;
         bool isShareLink = false;
@@ -451,7 +452,15 @@ namespace Launcher {
             }
         }
 
-        if (!localPlaceId.empty() || !extractedLinkCode.empty()) {
+        if (!followUserId.empty()) {
+            // RequestFollowUser lets Roblox enforce the selected user's join permissions.
+            // Never use presence-derived server IDs to evade those permissions.
+            if (!std::regex_match(followUserId, std::regex("[1-9][0-9]{0,18}")) || !localPlaceId.empty() || !extractedLinkCode.empty() || !jobId.empty()) {
+                outError = "Invalid follow-join target.";
+                return false;
+            }
+            uri += "+placelauncherurl:https%3A%2F%2Fassetgame.roblox.com%2Fgame%2FPlaceLauncher.ashx%3Frequest%3DRequestFollowUser%26userId%3D" + followUserId;
+        } else if (!localPlaceId.empty() || !extractedLinkCode.empty()) {
             std::string resolveUrl = "";
             size_t pos = extractedLinkCode.find("privateServerLinkCode=");
             if (pos != std::string::npos) {
