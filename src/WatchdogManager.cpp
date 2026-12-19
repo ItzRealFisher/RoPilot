@@ -12,7 +12,7 @@ WatchdogManager& WatchdogManager::GetInstance() {
     return instance;
 }
 
-void WatchdogManager::SetLaunchCallback(std::function<void(const std::string& cookie)> callback) {
+void WatchdogManager::SetLaunchCallback(std::function<void(const std::string& cookie, const std::string& request)> callback) {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_launchCallback = callback;
 }
@@ -32,9 +32,9 @@ void WatchdogManager::SetGameDetectedCallback(std::function<void(const std::stri
     m_gameDetectedCallback = callback;
 }
 
-void WatchdogManager::OnAccountLaunched(const std::string& cookie, const std::string& username, const std::string& userId, DWORD pid, const std::string& placeId, const std::string& gameName) {
+void WatchdogManager::OnAccountLaunched(const std::string& cookie, const std::string& username, const std::string& userId, DWORD pid, const std::string& placeId, const std::string& gameName, const std::string& launchRequest) {
     std::lock_guard<std::mutex> lock(m_mutex);
-    m_deliberatelyStopped.erase(cookie);
+    if (m_deliberatelyStopped.count(cookie)) return;
 
     AccountWatchdogState& state = m_states[cookie];
     state.Cookie = cookie;
@@ -42,6 +42,7 @@ void WatchdogManager::OnAccountLaunched(const std::string& cookie, const std::st
     state.UserId = userId;
     state.PlaceId = placeId;
     state.GameName = gameName;
+    state.LaunchRequest = launchRequest;
     state.ProcessId = pid;
     state.Status = WatchdogStatus::Monitoring;
     state.CountdownSeconds = 0;
@@ -473,7 +474,7 @@ void WatchdogManager::TriggerDisconnect(AccountWatchdogState& state, int rejoinD
 }
 
 void WatchdogManager::Tick(int rejoinDelay, int maxRetries, bool autoRejoinEnabled, const std::string& language) {
-    std::vector<std::string> cookiesToLaunch;
+    std::vector<std::pair<std::string, std::string>> cookiesToLaunch;
     std::function<void(const std::string&, int, int)> statusCb;
 
     {
@@ -487,19 +488,21 @@ void WatchdogManager::Tick(int rejoinDelay, int maxRetries, bool autoRejoinEnabl
             if (state.Status == WatchdogStatus::Monitoring) {
                 if (state.ProcessId != 0) {
                     bool alive = false;
+                    bool knownCrash = false;
                     HANDLE hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, state.ProcessId);
                     if (hProcess) {
                         DWORD exitCode = 0;
                         if (GetExitCodeProcess(hProcess, &exitCode) && exitCode == STILL_ACTIVE) {
                             alive = true;
                         }
+                        knownCrash = exitCode == 0xC0000005UL || exitCode == 0xC0000409UL || exitCode == 0xC000001DUL || exitCode == 0xC0000094UL;
                         CloseHandle(hProcess);
                     }
 
                     if (!alive) {
                         // An externally terminated process is ambiguous on Windows.
                         // Only rejoin when Roblox provides positive evidence of a crash.
-                        const bool confirmedCrash = CheckCrashDialog(state.ProcessId);
+                        const bool confirmedCrash = knownCrash || CheckCrashDialog(state.ProcessId);
                         if (!confirmedCrash || m_deliberatelyStopped.find(state.Cookie) != m_deliberatelyStopped.end()) {
                             state.Status = WatchdogStatus::Idle;
                             state.ProcessId = 0;
@@ -521,6 +524,11 @@ void WatchdogManager::Tick(int rejoinDelay, int maxRetries, bool autoRejoinEnabl
                     }
                 }
             } else if (state.Status == WatchdogStatus::Rejoining) {
+                if (!autoRejoinEnabled || m_deliberatelyStopped.count(state.Cookie)) {
+                    state.Status = WatchdogStatus::Idle; state.CountdownSeconds = 0;
+                    if (statusCb) statusCb(state.Cookie, 0, 0);
+                    continue;
+                }
                 state.CountdownSeconds--;
                 if (state.CountdownSeconds > 0) {
                     if (statusCb) {
@@ -529,18 +537,19 @@ void WatchdogManager::Tick(int rejoinDelay, int maxRetries, bool autoRejoinEnabl
                 } else {
                     state.Status = WatchdogStatus::Idle;
                     state.CountdownSeconds = 0;
-                    cookiesToLaunch.push_back(state.Cookie);
+                    if (!state.LaunchRequest.empty()) cookiesToLaunch.emplace_back(state.Cookie, state.LaunchRequest);
                 }
             }
         }
     }
 
-    for (const auto& cookie : cookiesToLaunch) {
-        std::function<void(const std::string&)> launch;
+    for (const auto& target : cookiesToLaunch) {
+        const auto& cookie = target.first;
+        std::function<void(const std::string&, const std::string&)> launch;
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             if (m_deliberatelyStopped.count(cookie) == 0) launch = m_launchCallback;
         }
-        if (launch) launch(cookie);
+        if (launch) launch(cookie, target.second);
     }
 }

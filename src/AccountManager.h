@@ -50,7 +50,7 @@ public:
     AccountManager(const std::string& filePath = "accounts.json");
     
     void Load(const std::string& password = "", const std::string& salt = "");
-    void Save(const std::string& password = "", const std::string& salt = "");
+    bool Save(const std::string& password = "", const std::string& salt = "");
 
     bool AddAccount(const std::string& cookie);
     void RemoveAccount(const std::string& cookie);
@@ -79,6 +79,10 @@ private:
     std::vector<std::string> m_Groups;
     std::map<std::string, GroupLaunchConfig> m_GroupConfigs;
     std::mutex m_mutex;
+    std::mutex m_ioMutex;
+public:
+    bool LoadFailed();
+private:
     std::string m_Password;
     std::string m_Salt;
     bool m_LoadFailed = false;

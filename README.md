@@ -16,6 +16,7 @@ And yes, this project is **100% open-source**! Feel free to dig into the code, f
 At its core, RoPilot is a multi-instance account manager for Roblox, built entirely in C++. Basically, it lets you safely store your accounts, organize them, and launch as many of them as you want at the exact same time as your PC can handle!
 
 ### Why use RoPilot?
+- **Quick join:** Open the selected account's Friends tab for normal Roblox launch, Place ID, private server, username and saved favourite controls. Roblox permissions still apply.
 - **True Multi-Instancing:** Play on multiple accounts simultaneously! It bypasses Roblox's single-client limit natively, meaning you can launch as many accounts as your PC can physically handle.
 - **Smart Account Management:** Your accounts are safely encrypted and saved locally. It features auto-backups to prevent data loss and even checks if your cookies are expired in the background.
 - **Utility Dashboard:** A super handy hub where you can check account details (like age and Premium status), change your Display Name, swap outfits in seconds, and many more!

@@ -42,14 +42,16 @@ public:
     SettingsManager(const std::string& filePath = "settings.json");
     
     void Load();
-    void Save();
+    bool Save();
 
     Settings GetSettings();
-    void SetSettings(const Settings& settings);
+    bool SetSettings(const Settings& settings);
     void HardReset();
 
 private:
     std::string m_FilePath;
     Settings m_Settings;
     std::mutex m_mutex;
+    bool m_LoadFailed = false;
+    bool SaveLocked();
 };

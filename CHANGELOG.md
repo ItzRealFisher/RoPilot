@@ -1,3 +1,22 @@
+# RoPilot v1.1.1
+
+Patch release following v1.1.0.
+
+- Add clearly labelled one-off Roblox, Place ID, private-server and username launch controls to the selected account's Friends tab.
+- Add editing and removal of favourite usernames without altering account storage.
+- Display current and latest versions; offline update checks do not block startup.
+- Report updater failures, retain the launch working directory through restart, and avoid restoring a stale executable backup if an update fails before replacement.
+- Serialize account file operations and refuse to overwrite unreadable or invalid account data. Preserve legacy launch preferences; keep encryption unchanged.
+- Stage and back up settings writes, retaining unknown existing settings and refusing to overwrite unreadable settings.
+- Preserve explicit Place ID, private-server and job targets for auto-rejoin. Ambiguous external exits are treated as intentional stops unless crash evidence exists. Follow-player joins are deliberately excluded from automatic rejoin to avoid following a player to a different server.
+- Preserve anti-AFK, resource optimisation and existing interface.
+
+Download RoPilot.exe and SHA256SUMS.txt. Read [UPGRADING.md](https://github.com/ItzRealFisher/RoPilot/blob/main/UPGRADING.md) before upgrading.
+
+Windows CI checks compilation and loader dependencies before release. Actual Windows launch, saved-account compatibility, crash recovery and updater rollback require end-to-end runtime tests; do not rely on an untested upgrade without backups. The executable is unsigned and requires the Microsoft Edge WebView2 Runtime.
+
+---
+
 # RoPilot v1.1.0
 
 ## What's new

@@ -21,6 +21,7 @@ struct AccountWatchdogState {
     std::string UserId;
     std::string PlaceId;
     std::string GameName;
+    std::string LaunchRequest;
     DWORD ProcessId = 0;
     WatchdogStatus Status = WatchdogStatus::Idle;
     int CountdownSeconds = 0;
@@ -34,12 +35,12 @@ class WatchdogManager {
 public:
     static WatchdogManager& GetInstance();
 
-    void SetLaunchCallback(std::function<void(const std::string& cookie)> callback);
+    void SetLaunchCallback(std::function<void(const std::string& cookie, const std::string& request)> callback);
     void SetStatusUpdateCallback(std::function<void(const std::string& cookie, int status, int countdown)> callback);
     void SetToastCallback(std::function<void(const std::string& message, bool isError)> callback);
     void SetGameDetectedCallback(std::function<void(const std::string& cookie, const std::string& placeId, const std::string& universeId)> callback);
 
-    void OnAccountLaunched(const std::string& cookie, const std::string& username, const std::string& userId, DWORD pid, const std::string& placeId = "", const std::string& gameName = "");
+    void OnAccountLaunched(const std::string& cookie, const std::string& username, const std::string& userId, DWORD pid, const std::string& placeId = "", const std::string& gameName = "", const std::string& launchRequest = "");
     void OnAccountJoinedGame(const std::string& cookie);
     void UpdateGameName(const std::string& cookie, const std::string& gameName);
     void MarkDeliberatelyStopped(const std::string& cookie);
@@ -68,7 +69,7 @@ private:
     std::mutex m_mutex;
     std::map<std::string, AccountWatchdogState> m_states;
     std::set<std::string> m_deliberatelyStopped;
-    std::function<void(const std::string& cookie)> m_launchCallback;
+    std::function<void(const std::string& cookie, const std::string& request)> m_launchCallback;
     std::function<void(const std::string& cookie, int status, int countdown)> m_statusUpdateCallback;
     std::function<void(const std::string& message, bool isError)> m_toastCallback;
     std::function<void(const std::string& cookie, const std::string& placeId, const std::string& universeId)> m_gameDetectedCallback;

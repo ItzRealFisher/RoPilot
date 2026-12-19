@@ -14,6 +14,7 @@ AccountManager::AccountManager(const std::string& filePath) : m_FilePath(filePat
 }
 
 void AccountManager::Load(const std::string& password, const std::string& salt) {
+    std::lock_guard<std::mutex> ioLock(m_ioMutex);
     std::lock_guard<std::mutex> lock(m_mutex);
     m_LoadFailed = false;
     if (!password.empty() && !salt.empty()) {
@@ -22,7 +23,7 @@ void AccountManager::Load(const std::string& password, const std::string& salt) 
     }
     std::ifstream file(m_FilePath, std::ios::binary);
     if (!file.is_open()) {
-        if (std::filesystem::exists(m_FilePath)) m_LoadFailed = true;
+        if (std::filesystem::exists(m_FilePath) || std::filesystem::exists(m_FilePath + ".bak")) m_LoadFailed = true;
         return;
     }
     std::vector<Account> loadedAccounts;
@@ -73,9 +74,17 @@ void AccountManager::Load(const std::string& password, const std::string& salt) 
                 acc.Info.UserId = item.value("UserId", 0LL);
                 acc.Info.ThumbnailUrl = item.value("ThumbnailUrl", "");
                 acc.Group = item.value("Group", "Ungrouped");
+                acc.PlaceId = item.value("PlaceId", "");
+                acc.PrivateServerLink = item.value("PrivateServerLink", "");
+                acc.JoinLowServer = item.value("JoinLowServer", false);
+                acc.LowestGraphics = item.value("LowestGraphics", false);
+                acc.AntiAFK = item.value("AntiAFK", false);
+                acc.ActiveAntiAFK = acc.AntiAFK;
+                acc.FFlagOptimization = item.value("FFlagOptimization", "Default");
                 loadedAccounts.push_back(acc);
             }
         } else if (j.is_object()) {
+            if (!j.contains("accounts") || !j["accounts"].is_array()) throw std::runtime_error("Invalid account data");
             if (j.contains("accounts") && j["accounts"].is_array()) {
                 for (const auto& item : j["accounts"]) {
                     Account acc;
@@ -135,22 +144,23 @@ void AccountManager::Load(const std::string& password, const std::string& salt) 
     }
 }
 
-void AccountManager::Save(const std::string& password, const std::string& salt) {
-    if (m_LoadFailed) return;
-    
-    if (!password.empty() && !salt.empty()) {
-        m_Password = password;
-        m_Salt = salt;
-    }
-    
-    std::string usePwd = m_Password;
-    std::string useSalt = m_Salt;
+bool AccountManager::LoadFailed() {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_LoadFailed;
+}
+
+bool AccountManager::Save(const std::string& password, const std::string& salt) {
+    std::lock_guard<std::mutex> ioLock(m_ioMutex);
+    std::string usePwd, useSalt;
 
     std::vector<Account> accsCopy;
     std::vector<std::string> groupsCopy;
     std::map<std::string, GroupLaunchConfig> groupConfigsCopy;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_LoadFailed) return false;
+        usePwd = (!password.empty() && !salt.empty()) ? password : m_Password;
+        useSalt = (!password.empty() && !salt.empty()) ? salt : m_Salt;
         accsCopy = m_Accounts;
         groupsCopy = m_Groups;
         groupConfigsCopy = m_GroupConfigs;
@@ -203,13 +213,13 @@ void AccountManager::Save(const std::string& password, const std::string& salt) 
     if (!usePwd.empty() && !useSalt.empty()) {
         try {
             encrypted = Crypto::EncryptAES(jsonStr, usePwd, useSalt);
-        } catch (...) { return; }
+        } catch (...) { return false; }
     } else {
         DATA_BLOB in = {};
         DATA_BLOB out = {};
         in.pbData = reinterpret_cast<BYTE*>(jsonStr.data());
         in.cbData = static_cast<DWORD>(jsonStr.size());
-        if (!CryptProtectData(&in, L"RoPilot Encrypted Accounts", NULL, NULL, NULL, 0, &out)) return;
+        if (!CryptProtectData(&in, L"RoPilot Encrypted Accounts", NULL, NULL, NULL, 0, &out)) return false;
         encrypted.assign(reinterpret_cast<char*>(out.pbData), out.cbData);
         LocalFree(out.pbData);
     }
@@ -223,20 +233,31 @@ void AccountManager::Save(const std::string& password, const std::string& salt) 
     std::error_code ec;
     {
         std::ofstream output(staged, std::ios::binary | std::ios::trunc);
-        if (!output) return;
+        if (!output) return false;
         output.write(encrypted.data(), static_cast<std::streamsize>(encrypted.size()));
-        output.flush();
-        if (!output.good()) { output.close(); fs::remove(staged, ec); return; }
+        output.close();
+        if (!output.good()) { fs::remove(staged, ec); return false; }
     }
-    if (fs::exists(target, ec)) {
-        ec.clear();
-        fs::copy_file(target, backup, fs::copy_options::overwrite_existing, ec);
-        if (ec) { fs::remove(staged, ec); return; }
+    const bool targetExists = fs::exists(target, ec);
+    if (ec) { fs::remove(staged, ec); return false; }
+    if (targetExists) {
+        const fs::path backupStage(m_FilePath + ".bak.tmp");
+        fs::copy_file(target, backupStage, fs::copy_options::overwrite_existing, ec);
+        if (ec || !MoveFileExA(backupStage.string().c_str(), backup.string().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            fs::remove(backupStage, ec); fs::remove(staged, ec); return false;
+        }
     }
     if (!MoveFileExA(staged.string().c_str(), target.string().c_str(),
                      MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         fs::remove(staged, ec);
+        return false;
     }
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_Password = usePwd;
+        m_Salt = useSalt;
+    }
+    return true;
 }
 
 bool AccountManager::AddAccount(const std::string& cookie) {
@@ -444,6 +465,7 @@ void AccountManager::UpdateAccountGame(const std::string& cookie, const std::str
 }
 
 void AccountManager::HardReset() {
+    std::lock_guard<std::mutex> ioLock(m_ioMutex);
     std::lock_guard<std::mutex> lock(m_mutex);
     m_Accounts.clear();
     m_Groups.clear();

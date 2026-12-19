@@ -31,7 +31,7 @@ inline const std::string UI_QUICK_JOIN = R"QJ(
             return;
         }
         send({action:"launch",cookie:acc.Cookie,lowestGraphics:!!acc.LowestGraphics,
-              fflagOptimization:acc.FFlagOptimization || "Default", ...target});
+              fflagOptimization:acc.FFlagOptimization || "Default", antiAfk:!!acc.AntiAFK, ...target});
     }
     const readName = () => field.value.trim().replace(/^@/, "");
     const valid = name => /^[A-Za-z0-9_]{3,20}$/.test(name);
@@ -47,10 +47,32 @@ inline const std::string UI_QUICK_JOIN = R"QJ(
     }
     controls.append(field, button("Join player",()=>joinName(readName())), button("☆ Save",()=>save(readName())),
         button("Open Roblox",()=>launch({})));
+    const place = document.createElement("input");
+    place.placeholder = "Place ID";
+    place.inputMode = "numeric";
+    place.style.cssText = field.style.cssText;
+    const privateLink = document.createElement("input");
+    privateLink.placeholder = "Roblox private server URL";
+    privateLink.style.cssText = field.style.cssText;
+    const direct = document.createElement("div");
+    direct.style.cssText = controls.style.cssText + ";margin-top:8px";
+    direct.append(place, button("Join Place ID",()=>{
+        const id = place.value.trim();
+        if (!/^[1-9][0-9]{0,18}$/.test(id)) { window.showStatus("Enter a valid Place ID.",true); return; }
+        launch({placeId:id});
+    }), privateLink, button("Join private server",()=>{
+        const raw = privateLink.value.trim();
+        try {
+            const url = new URL(raw);
+            if (url.protocol !== "https:" || !["www.roblox.com","roblox.com"].includes(url.hostname) ||
+                !(url.searchParams.has("privateServerLinkCode") || (url.pathname === "/share" && url.searchParams.has("code")))) throw Error();
+            launch({linkCode:raw});
+        } catch (_) { window.showStatus("Enter a valid Roblox private server URL.",true); }
+    }));
     field.addEventListener("keydown",e=>{if(e.key==="Enter")joinName(readName())});
     const saved = document.createElement("div");
     saved.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-height:88px;overflow:auto";
-    panel.append(controls,saved);
+    panel.append(controls,direct,saved);
     list.parentNode.insertBefore(panel,list);
     window.onQuickJoinFavourites = data => {
         favourites = Array.isArray(data) ? data.filter(valid) : [];
@@ -62,7 +84,23 @@ inline const std::string UI_QUICK_JOIN = R"QJ(
             join.title = "Join "+name;
             const remove = button("×",()=>send({action:"save_favourites",names:favourites.filter(n=>n!==name)}));
             remove.title = "Remove favourite";
-            item.append(join,remove); saved.append(item);
+            const edit = button("Edit",()=>{
+                const nameInput = document.createElement("input");
+                nameInput.value = name;
+                nameInput.maxLength = 21;
+                nameInput.style.cssText = field.style.cssText;
+                const apply = () => {
+                    const next = nameInput.value.trim().replace(/^@/,"");
+                    if (!valid(next) || favourites.some(n=>n!==name && n.toLowerCase()===next.toLowerCase())) {
+                        window.showStatus("Enter a valid, unique username.",true); return;
+                    }
+                    send({action:"save_favourites",names:favourites.map(n=>n===name?next:n)});
+                };
+                item.replaceChildren(nameInput,button("Save",apply),button("Cancel",()=>window.onQuickJoinFavourites(favourites)));
+                nameInput.addEventListener("keydown",e=>{if(e.key==="Enter")apply()});
+                nameInput.focus();
+            });
+            item.append(join,edit,remove); saved.append(item);
         }
     };
     const receive = window.onReceiveFriends;
@@ -101,6 +139,20 @@ inline const std::string UI_QUICK_JOIN = R"QJ(
         send({action:"get_favourites"});
         originalFetch();
     };
+    const versionInfo = document.createElement("div");
+    versionInfo.style.cssText = "font-size:11px;color:var(--text-muted);margin-left:8px;white-space:nowrap";
+    versionInfo.textContent = "Checking for updates…";
+    const dragArea = document.getElementById("drag-area");
+    if (dragArea) dragArea.parentNode.insertBefore(versionInfo,dragArea);
+    window.onUpdateCheckResult = info => {
+        versionInfo.textContent = "Current: "+info.current+" · Latest: "+(info.latest || "unavailable");
+    };
+    window.onUpdateFailed = () => {
+        const overlay = document.getElementById("update-overlay");
+        if (overlay) overlay.style.opacity = "0";
+        if (overlay) overlay.style.pointerEvents = "none";
+        window.showStatus("Update failed. Your existing version and account data are unchanged.",true);
+    };
     // The default single-account launch already has a no-destination path in the native launcher.
     const originalLaunch = window.launchAccount;
     window.launchAccount = function(cookie,username,btnElement,jobId) {
@@ -109,7 +161,7 @@ inline const std::string UI_QUICK_JOIN = R"QJ(
         const globalPlace = document.getElementById("global-accounts-game-id")?.value.trim();
         const globalPrivate = document.getElementById("global-accounts-ps-link")?.value.trim();
         if (acc && !jobId && !acc.PlaceId && !acc.PrivateServerLink && !(group && (group.PlaceId || group.PrivateServerLink)) && !globalPlace && !globalPrivate) {
-            send({action:"launch",cookie,lowestGraphics:!!acc.LowestGraphics,fflagOptimization:acc.FFlagOptimization || "Default"});
+            send({action:"launch",cookie,lowestGraphics:!!acc.LowestGraphics,fflagOptimization:acc.FFlagOptimization || "Default",antiAfk:!!acc.AntiAFK});
             return;
         }
         return originalLaunch(cookie,username,btnElement,jobId);

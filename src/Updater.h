@@ -6,7 +6,7 @@ public:
     static std::string CURRENT_VERSION;
     
     // Checks github for new version. Returns empty string if no update or error.
-    static std::string CheckForUpdate(std::string& outDownloadUrl);
+    static std::string CheckForUpdate(std::string& outDownloadUrl, std::string* outLatest = nullptr);
     
     // Check Roblox API for the latest version string
     static std::string GetLatestRobloxVersion();

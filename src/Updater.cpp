@@ -17,7 +17,7 @@ static size_t expectedSize = 0;
 
 using json = nlohmann::json;
 
-std::string Updater::CURRENT_VERSION = "v1.1.0";
+std::string Updater::CURRENT_VERSION = "v1.1.1";
 
 // Simple helper for WinHTTP GET
 std::string GetHttpRaw(const std::wstring& domain, const std::wstring& path, const std::wstring& accept) {
@@ -85,7 +85,8 @@ bool IsVersionNewer(const std::string& remote, const std::string& local) {
     return false;
 }
 
-std::string Updater::CheckForUpdate(std::string& outDownloadUrl) {
+std::string Updater::CheckForUpdate(std::string& outDownloadUrl, std::string* outLatest) {
+    if (outLatest) outLatest->clear();
     outDownloadUrl = "";
     std::string resp = GetHttpRaw(L"api.github.com", L"/repos/ItzRealFisher/RoPilot/releases/latest", L"application/vnd.github.v3+json");
     if (resp.empty()) return "";
@@ -93,6 +94,7 @@ std::string Updater::CheckForUpdate(std::string& outDownloadUrl) {
     try {
         json j = json::parse(resp);
         std::string tag = j.value("tag_name", "");
+        if (outLatest) *outLatest = tag;
         if (tag.empty() || !IsVersionNewer(tag, CURRENT_VERSION)) {
             return ""; // No update or same/older version
         }
@@ -179,12 +181,15 @@ $ErrorActionPreference='Stop'
 $stage=$target+'.update'
 $backup=$target+'.rollback'
 $ready=$target+'.ready'
+$replaced=$false
+$work=(Get-Location).Path
 try {
   Wait-Process -Id $oldPid -Timeout 30 -ErrorAction SilentlyContinue
   if (Get-Process -Id $oldPid -ErrorAction SilentlyContinue) { throw 'Original process still running' }
   if ((Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash.ToLower() -ne $digest) { throw 'Digest mismatch' }
   [IO.File]::Replace($stage,$target,$backup)
-  $child=Start-Process -FilePath $target -ArgumentList '--updated' -PassThru
+  $replaced=$true
+  $child=Start-Process -FilePath $target -WorkingDirectory $work -ArgumentList '--updated' -PassThru
   $deadline=(Get-Date).AddSeconds(60)
   while (!(Test-Path -LiteralPath $ready)) {
     if ($child.HasExited -or (Get-Date) -gt $deadline) { throw 'Updated app did not initialize' }
@@ -193,17 +198,18 @@ try {
   Remove-Item -LiteralPath $ready -Force
 } catch {
   if ($child -and !$child.HasExited) { Stop-Process -Id $child.Id -Force; $child.WaitForExit() }
-  if (Test-Path -LiteralPath $backup) {
+  if ($replaced -and (Test-Path -LiteralPath $backup)) {
     Copy-Item -LiteralPath $backup -Destination $target -Force
   }
-  Start-Process -FilePath $target -ArgumentList '--rollback'
+  if (!(Get-Process -Id $oldPid -ErrorAction SilentlyContinue)) { Start-Process -FilePath $target -WorkingDirectory $work -ArgumentList '--rollback' }
 }
 )PS";
         ps.close();
         if (!ps) return;
         std::wstring digest(expectedDigest.begin()+7, expectedDigest.end());
         std::wstring args = L"-NoProfile -ExecutionPolicy RemoteSigned -File \"" + script.wstring() + L"\" -target \"" + target.wstring() + L"\" -oldPid " + std::to_wstring(GetCurrentProcessId()) + L" -digest " + digest;
-        auto result = ShellExecuteW(nullptr, L"open", L"powershell.exe", args.c_str(), nullptr, SW_HIDE);
+        auto work = fs::current_path().wstring();
+        auto result = ShellExecuteW(nullptr, L"open", L"powershell.exe", args.c_str(), work.c_str(), SW_HIDE);
         if ((INT_PTR)result > 32) ExitProcess(0);
     } catch (...) {}
 }

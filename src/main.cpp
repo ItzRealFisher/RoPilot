@@ -102,6 +102,9 @@ SettingsManager g_settingsManager;
 std::string g_currentMasterPassword = "";
 std::string g_currentMasterSalt = "";
 std::string g_pendingUpdateUrl = "";
+std::mutex g_updateStateMutex;
+std::atomic<bool> g_updateCheckRunning{false};
+std::atomic<bool> g_updateInstalling{false};
 HWND g_hWnd = NULL;
 ComPtr<ICoreWebView2Controller> g_webviewController;
 ComPtr<ICoreWebView2> g_webview;
@@ -723,12 +726,15 @@ void ProcessWebMessage(const std::string& msg) {
         }
         else if (action == "launch") {
             std::string cookie = j.value("cookie", "");
+            const bool watchdogRejoin = j.value("watchdogRejoin", false);
+            if (!g_running || (watchdogRejoin && (!g_settingsManager.GetSettings().AutoRejoin || WatchdogManager::GetInstance().IsDeliberatelyStopped(cookie)))) return;
             std::string placeId = j.value("placeId", "");
             std::string linkCode = j.value("linkCode", "");
             std::string passedJobId = j.value("jobId", "");
             std::string followUserId = j.value("followUserId", "");
             std::string followUsername = j.value("followUsername", "");
             bool following = !followUserId.empty() || !followUsername.empty();
+            if (!placeId.empty() && !std::regex_match(placeId, std::regex("[1-9][0-9]{0,18}"))) { SendStatusMessage("Invalid Place ID.", true); return; }
             if (following) {
                 placeId.clear(); linkCode.clear(); passedJobId.clear();
             }
@@ -784,10 +790,15 @@ void ProcessWebMessage(const std::string& msg) {
             g_accountManager.UpdateAccountProcess(cookie, 1, 0);
             PostMessage(g_hWnd, WM_APP + 2, 0, 0);
 
-            std::thread([cookie, placeId, linkCode, username, joinLowServer, lowestGraphics, fflagOpt, passedJobId, following, followUsername, followUserId]() mutable {
+            std::thread([cookie, placeId, linkCode, username, joinLowServer, lowestGraphics, fflagOpt, passedJobId, following, followUsername, followUserId, antiAfk]() mutable {
                 static std::mutex launchMutex;
                 std::lock_guard<std::mutex> lock(launchMutex);
                 
+                if (!g_running || WatchdogManager::GetInstance().IsDeliberatelyStopped(cookie)) {
+                    g_accountManager.UpdateAccountProcess(cookie, 0, 0);
+                    PostMessage(g_hWnd, WM_APP + 2, 0, 0);
+                    return;
+                }
                 if (following && followUserId.empty()) followUserId = QuickJoin::ResolveUsername(followUsername);
                 if (following && (!std::regex_match(followUserId, std::regex("[1-9][0-9]{0,18}")))) {
                     g_accountManager.UpdateAccountProcess(cookie, 0, 0);
@@ -804,6 +815,12 @@ void ProcessWebMessage(const std::string& msg) {
                 DWORD outPID = 0;
                 std::string resolvedPlaceId = "";
                 if (Launcher::LaunchAccount(cookie, placeId, linkCode, jobId, launchError, outPID, lowestGraphics, fflagOpt, &resolvedPlaceId, followUserId)) {
+                    if (!g_running || WatchdogManager::GetInstance().IsDeliberatelyStopped(cookie)) {
+                        if (HANDLE proc = OpenProcess(PROCESS_TERMINATE, FALSE, outPID)) { TerminateProcess(proc, 0); CloseHandle(proc); }
+                        g_accountManager.UpdateAccountProcess(cookie, 0, 0);
+                        PostMessage(g_hWnd, WM_APP + 2, 0, 0);
+                        return;
+                    }
                     g_accountManager.UpdateAccountProcess(cookie, 2, outPID);
 
                     std::string userIdStr = "";
@@ -813,11 +830,16 @@ void ProcessWebMessage(const std::string& msg) {
                         if (a.Cookie == cookie) {
                             userIdStr = std::to_string(a.Info.UserId);
                             userGameName = a.GameName;
-                            if (userPlaceId.empty()) userPlaceId = a.PlaceId;
+                            if (!resolvedPlaceId.empty()) userPlaceId = resolvedPlaceId;
                             break;
                         }
                     }
-                    if (!following) WatchdogManager::GetInstance().OnAccountLaunched(cookie, username, userIdStr, outPID, userPlaceId, userGameName);
+                    if (!following) {
+                        json retry = {{"action","launch"},{"watchdogRejoin",true},{"cookie",cookie},
+                            {"placeId",userPlaceId},{"linkCode",linkCode},{"jobId",jobId},
+                            {"joinLowServer",false},{"lowestGraphics",lowestGraphics},{"antiAfk",antiAfk},{"fflagOptimization",fflagOpt}};
+                        WatchdogManager::GetInstance().OnAccountLaunched(cookie, username, userIdStr, outPID, userPlaceId, userGameName, retry.dump());
+                    }
 
                     if (!resolvedPlaceId.empty()) {
                         // If account placeId was empty AND account has matching private server link, update it
@@ -998,6 +1020,7 @@ void ProcessWebMessage(const std::string& msg) {
         }
         else if (action == "kill_all") {
             WatchdogManager::GetInstance().DisableAll();
+            for (const auto& acc : g_accountManager.GetAccounts()) WatchdogManager::GetInstance().MarkDeliberatelyStopped(acc.Cookie);
             int killed = KillAllRobloxInstances();
             if (killed > 0) {
                 SendStatusMessage("All Roblox instances terminated.", false);
@@ -1113,15 +1136,19 @@ void ProcessWebMessage(const std::string& msg) {
         else if (action == "create_master_password") {
             std::string password = j.value("password", "");
             if (!password.empty()) {
+                if (g_accountManager.LoadFailed()) { SendStatusMessage("Account data could not be loaded. Existing files were preserved.",true); return; }
                 Settings s = g_settingsManager.GetSettings();
+                const Settings previous = s;
                 s.HasMasterPassword = true;
                 s.MasterPasswordSalt = Crypto::GenerateSalt();
                 s.MasterPasswordHash = Crypto::HashPassword(password, s.MasterPasswordSalt);
-                g_settingsManager.SetSettings(s);
-                
+                if (!g_settingsManager.SetSettings(s)) { SendStatusMessage("Settings could not be saved.",true); return; }
+                if (!g_accountManager.Save(password, s.MasterPasswordSalt)) {
+                    g_settingsManager.SetSettings(previous);
+                    SendStatusMessage("Account data could not be saved. Original encryption retained.",true); return;
+                }
                 g_currentMasterPassword = password;
                 g_currentMasterSalt = s.MasterPasswordSalt;
-                g_accountManager.Save(g_currentMasterPassword, g_currentMasterSalt);
                 UpdateUI();
                 SendSettingsData();
                 ValidateAllAccountsAsync();
@@ -1140,6 +1167,7 @@ void ProcessWebMessage(const std::string& msg) {
                     g_currentMasterSalt = s.MasterPasswordSalt;
                     try {
                         g_accountManager.Load(g_currentMasterPassword, g_currentMasterSalt);
+                        if (g_accountManager.LoadFailed()) { SendStatusMessage("Account decryption failed. Original files preserved.",true); return; }
                         g_webview->ExecuteScript(L"window.masterPasswordVerified();", nullptr);
                         UpdateUI();
                         ValidateAllAccountsAsync();
@@ -1154,6 +1182,7 @@ void ProcessWebMessage(const std::string& msg) {
                 }
             } else {
                 g_accountManager.Load();
+                if (g_accountManager.LoadFailed()) { SendStatusMessage("Account data could not be loaded. Original files preserved.",true); return; }
                 g_webview->ExecuteScript(L"window.masterPasswordVerified();", nullptr);
                 UpdateUI();
                 ValidateAllAccountsAsync();
@@ -1169,14 +1198,17 @@ void ProcessWebMessage(const std::string& msg) {
             if (s.HasMasterPassword) {
                 std::string hash = Crypto::HashPassword(oldPassword, s.MasterPasswordSalt);
                 if (hash == s.MasterPasswordHash) {
+                    if (g_accountManager.LoadFailed() || newPassword.empty()) { SendStatusMessage("Cannot change password with unreadable data or an empty password.",true); return; }
+                    const Settings previous = s;
                     s.MasterPasswordSalt = Crypto::GenerateSalt();
                     s.MasterPasswordHash = Crypto::HashPassword(newPassword, s.MasterPasswordSalt);
-                    g_settingsManager.SetSettings(s);
-                    
+                    if (!g_settingsManager.SetSettings(s)) { SendStatusMessage("Settings could not be saved.",true); return; }
+                    if (!g_accountManager.Save(newPassword, s.MasterPasswordSalt)) {
+                        g_settingsManager.SetSettings(previous);
+                        SendStatusMessage("Account data could not be saved. Original encryption retained.",true); return;
+                    }
                     g_currentMasterPassword = newPassword;
                     g_currentMasterSalt = s.MasterPasswordSalt;
-                    
-                    g_accountManager.Save(g_currentMasterPassword, g_currentMasterSalt);
                     SendSettingsData();
                     g_webview->ExecuteScript(L"window.showStatus('Master password updated.', false);", nullptr);
                 } else {
@@ -1228,42 +1260,44 @@ void ProcessWebMessage(const std::string& msg) {
             }
         }
         else if (action == "check_update") {
+            if (g_updateInstalling || g_updateCheckRunning.exchange(true)) return;
             std::thread([]() {
-                std::string downloadUrl;
-                std::string newVersion = Updater::CheckForUpdate(downloadUrl);
-                if (!newVersion.empty() && !downloadUrl.empty()) {
+                std::string downloadUrl, latest;
+                std::string newVersion = Updater::CheckForUpdate(downloadUrl, &latest);
+                json status = {{"current",Updater::CURRENT_VERSION},{"latest",latest}};
+                PostMessage(g_hWnd, WM_APP + 3, (WPARAM)new std::string("if(window.onUpdateCheckResult) window.onUpdateCheckResult(" + status.dump() + ");"), 0);
+                {
+                    std::lock_guard<std::mutex> lock(g_updateStateMutex);
                     g_pendingUpdateUrl = downloadUrl;
-                    
-                    if (g_settingsManager.GetSettings().AutoUpdate) {
-                        PostMessage(g_hWnd, WM_APP + 3, (WPARAM)new std::string("window.postMessage({\"action\":\"start_update\"}, '*');"), 0);
-                    } else {
-                        json jOut;
-                        jOut["action"] = "update_available";
-                        jOut["version"] = newVersion;
-                        std::string js = "window.postMessage(" + jOut.dump() + ", '*');";
-                        PostMessage(g_hWnd, WM_APP + 3, (WPARAM)new std::string(js), 0);
-                    }
+                }
+                g_updateCheckRunning = false;
+                if (!newVersion.empty() && !downloadUrl.empty()) {
+                    json jOut;
+                    jOut["action"] = g_settingsManager.GetSettings().AutoUpdate ? "start_update" : "update_available";
+                    jOut["version"] = newVersion;
+                    PostMessage(g_hWnd, WM_APP + 3, (WPARAM)new std::string("window.postMessage(" + jOut.dump() + ", '*');"), 0);
                 }
             }).detach();
         }
         else if (action == "start_update") {
-            if (g_pendingUpdateUrl.empty()) return;
-            std::string url = g_pendingUpdateUrl;
-            g_pendingUpdateUrl = ""; // Prevent double-trigger
-            
+            if (g_updateCheckRunning || g_updateInstalling.exchange(true)) return;
+            std::string url;
+            {
+                std::lock_guard<std::mutex> lock(g_updateStateMutex);
+                url = g_pendingUpdateUrl;
+            }
+            if (url.empty()) { g_updateInstalling = false; return; }
             std::thread([url]() {
-                std::string zipPath = "RoPilot.download";
-                bool success = Updater::DownloadUpdate(url, zipPath, [](int percent) {
-                    json jOut;
-                    jOut["action"] = "update_progress";
-                    jOut["percentage"] = percent;
-                    std::string js = "window.postMessage(" + jOut.dump() + ", '*');";
-                    PostMessage(g_hWnd, WM_APP + 3, (WPARAM)new std::string(js), 0);
+                std::string path = "RoPilot.download";
+                bool success = Updater::DownloadUpdate(url, path, [](int percent) {
+                    json jOut = {{"action","update_progress"},{"percentage",percent}};
+                    PostMessage(g_hWnd, WM_APP + 3, (WPARAM)new std::string("window.postMessage(" + jOut.dump() + ", '*');"), 0);
                 });
-                
-                if (success) {
-                    Updater::ApplyUpdate(zipPath);
-                }
+                if (success) Updater::ApplyUpdate(path);
+                // ApplyUpdate exits on successful handoff; a return is an error.
+                g_updateInstalling = false;
+                DeleteFileA(path.c_str());
+                PostMessage(g_hWnd, WM_APP + 3, (WPARAM)new std::string("if(window.onUpdateFailed) window.onUpdateFailed();"), 0);
             }).detach();
         }
         else if (action == "update_layout") {
@@ -1628,6 +1662,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
         }
         return 0;
     case WM_DESTROY:
+        g_running = false;
         WatchdogManager::GetInstance().DisableAll();
         if (g_settingsManager.GetSettings().AutoKillOnExit) {
             KillAllRobloxInstances();
@@ -1681,15 +1716,10 @@ int APIENTRY wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmd
 
         Launcher::InitializeMultiInstance();
 
-        WatchdogManager::GetInstance().SetLaunchCallback([](const std::string& cookie) {
-            std::string escaped = cookie;
-            size_t pos = 0;
-            while ((pos = escaped.find("'", pos)) != std::string::npos) {
-                escaped.replace(pos, 1, "\\'");
-                pos += 2;
-            }
-            std::string* js = new std::string("if(window.launchAccount) window.launchAccount('" + escaped + "', null, null);");
-            PostMessage(g_hWnd, WM_APP + 3, (WPARAM)js, 0);
+        WatchdogManager::GetInstance().SetLaunchCallback([](const std::string& cookie, const std::string& request) {
+            if (!g_running || WatchdogManager::GetInstance().IsDeliberatelyStopped(cookie)) return;
+            auto* message = new std::string(request);
+            if (!PostMessage(g_hWnd, WM_APP + 4, (WPARAM)message, 0)) delete message;
         });
 
         WatchdogManager::GetInstance().SetStatusUpdateCallback([](const std::string& cookie, int status, int countdown) {
@@ -2129,6 +2159,8 @@ g_webview->NavigateToString(s2ws(html).c_str());
 
                             g_webview->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
                                 [](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
+                                     BOOL navOk = FALSE;
+                                     if (FAILED(args->get_IsSuccess(&navOk)) || !navOk) return S_OK;
                                      UpdateUI();
                                      if (!g_settingsManager.GetSettings().HasMasterPassword) {
                                          ValidateAllAccountsAsync();
@@ -2175,6 +2207,10 @@ g_webview->NavigateToString(s2ws(html).c_str());
                     g_webview->ExecuteScript(s2ws(*js).c_str(), nullptr);
                 }
                 delete js;
+            } else if (msg.message == WM_APP + 4) {
+                auto* request = reinterpret_cast<std::string*>(msg.wParam);
+                if (g_running) ProcessWebMessage(*request);
+                delete request;
             } else {
                 TranslateMessage(&msg);
                 DispatchMessage(&msg);
