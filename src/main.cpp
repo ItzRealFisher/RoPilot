@@ -1590,6 +1590,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
         }
         return 0;
     case WM_DESTROY:
+        WatchdogManager::GetInstance().DisableAll();
         if (g_settingsManager.GetSettings().AutoKillOnExit) {
             KillAllRobloxInstances();
         }
