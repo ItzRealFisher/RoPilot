@@ -1,3 +1,15 @@
+# RoPilot v1.1.2
+
+- Add a visible Quick Launch panel to the main Accounts page with an account selector, normal launch, Place ID, private server and username modes.
+- Add a direct Friends shortcut and favourite-player controls on the Accounts page; keep existing per-account controls.
+- Display current and latest versions, a manual update check, and an install button when a verified update is available.
+- Make update check failures visible rather than silently showing no update.
+- Preserve the account storage, encryption, settings and existing layout. Keep the new executable in the original RoPilot folder and back up that folder before upgrading.
+
+Windows CI checks compilation and executable dependencies. Live Roblox launches and self-update installation/rollback are not yet runtime-tested.
+
+---
+
 # RoPilot v1.1.1
 
 Patch release following v1.1.0.

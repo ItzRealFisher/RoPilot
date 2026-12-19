@@ -4,6 +4,7 @@
 #include "UI_Body.h"
 #include "UI_JS.h"
 #include "UI_QuickJoin.h"
+#include "UI_Dashboard.h"
 
 inline const std::string GetUIHtml() {
     return std::string(R"HTML(<!DOCTYPE html>
@@ -23,6 +24,9 @@ inline const std::string GetUIHtml() {
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script>
 )HTML" + UI_JS + UI_QUICK_JOIN + R"HTML(
+    </script>
+    <script>
+)HTML" + UI_DASHBOARD + R"HTML(
     </script>
 </body>
 </html>

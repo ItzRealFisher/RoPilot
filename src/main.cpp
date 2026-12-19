@@ -1264,13 +1264,13 @@ void ProcessWebMessage(const std::string& msg) {
             std::thread([]() {
                 std::string downloadUrl, latest;
                 std::string newVersion = Updater::CheckForUpdate(downloadUrl, &latest);
-                json status = {{"current",Updater::CURRENT_VERSION},{"latest",latest}};
-                PostMessage(g_hWnd, WM_APP + 3, (WPARAM)new std::string("if(window.onUpdateCheckResult) window.onUpdateCheckResult(" + status.dump() + ");"), 0);
+                json status = {{"current",Updater::CURRENT_VERSION},{"latest",latest},{"available",!newVersion.empty() && !downloadUrl.empty()}};
                 {
                     std::lock_guard<std::mutex> lock(g_updateStateMutex);
                     g_pendingUpdateUrl = downloadUrl;
                 }
                 g_updateCheckRunning = false;
+                PostMessage(g_hWnd, WM_APP + 3, (WPARAM)new std::string("if(window.onUpdateCheckResult) window.onUpdateCheckResult(" + status.dump() + ");"), 0);
                 if (!newVersion.empty() && !downloadUrl.empty()) {
                     json jOut;
                     jOut["action"] = g_settingsManager.GetSettings().AutoUpdate ? "start_update" : "update_available";
@@ -2162,6 +2162,8 @@ g_webview->NavigateToString(s2ws(html).c_str());
                                      BOOL navOk = FALSE;
                                      if (FAILED(args->get_IsSuccess(&navOk)) || !navOk) return S_OK;
                                      UpdateUI();
+                                     // Repeat the non-blocking check after dashboard initialization if the early UI event was missed.
+                                     ProcessWebMessage(R"({"action":"check_update"})");
                                      if (!g_settingsManager.GetSettings().HasMasterPassword) {
                                          ValidateAllAccountsAsync();
                                      }

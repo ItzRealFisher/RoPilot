@@ -17,7 +17,7 @@ static size_t expectedSize = 0;
 
 using json = nlohmann::json;
 
-std::string Updater::CURRENT_VERSION = "v1.1.1";
+std::string Updater::CURRENT_VERSION = "v1.1.2";
 
 // Simple helper for WinHTTP GET
 std::string GetHttpRaw(const std::wstring& domain, const std::wstring& path, const std::wstring& accept) {
