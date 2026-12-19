@@ -2088,6 +2088,11 @@ int APIENTRY wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmd
                             g_webviewController->put_Bounds(bounds);
 
 std::string html = GetUIHtml();
+const std::string oldVersionLabel = "v1.0.5.1 by NotVeen";
+size_t versionPos = html.find(oldVersionLabel);
+if (versionPos != std::string::npos) {
+    html.replace(versionPos, oldVersionLabel.size(), Updater::CURRENT_VERSION + " by NotVeen");
+}
 Settings s = g_settingsManager.GetSettings();
 if (s.LightMode) {
     size_t pos = html.find("<html lang=\"en\">");

@@ -29,9 +29,8 @@ At its core, RoPilot is a multi-instance account manager for Roblox, built entir
 
 ## How to Get Started
 1. Grab the latest version from the [Releases page](../../releases/latest).
-2. Extract the ZIP file into a folder on your PC.
-3. Run `RoPilot.exe` to open the app.
-4. **Important:** Make sure `WebView2Loader.dll` stays in the exact same folder as `RoPilot.exe`, or the app simply won't open!
+2. Download `RoPilot.exe` and optionally verify the SHA-256 checksum in `SHA256SUMS.txt`.
+3. Run `RoPilot.exe` from its own folder. The WebView2 Runtime is required, but the separate loader DLL is not needed for v1.1.0.
 
 ## Adding Your First Account
 1. Click the **Add Account** button.
@@ -47,7 +46,7 @@ If you're a developer and want to build it from scratch:
 ## VirusTotal & False Positives
 You can check out the latest VirusTotal scan for the executable here: **[VirusTotal Scan Results](https://www.virustotal.com/gui/file/3eec35dd66983ea9d4d92fa69ed05b3824bbc0c5df83f4578343edb89ba8c83b)**
 
-Some antiviruses (especially those relying on AI or machine learning) might flag RoPilot as suspicious. Please don't panic, these are just **False Positives**! This happens because:
+Some antiviruses may flag RoPilot as suspicious. Investigate any alert and verify the executable before running it; a detection should not automatically be assumed to be a false positive. This happens because:
 1. RoPilot is a brand new, unsigned executable (Code Signing Certificates are expensive!).
 2. It interacts with other running processes on your computer to bypass Roblox's limits and optimize your CPU usage. 
 3. It uses local encryption (like DPAPI and AES-GCM) to keep your account cookies safe, which is a technique sometimes used by actual malware, confusing the AI.
@@ -62,9 +61,8 @@ If you run into any weird bugs, have feature ideas, or just want to chat, feel f
 
 **Discord:** `vxxn.`
 
-## Fisher fork development status
-This fork is developed at [ItzRealFisher/RoPilot](https://github.com/ItzRealFisher/RoPilot). Development of v1.1.0 is underway on the `feature/v1.1.0-safe-development` branch. **There is no verified v1.1.0 release yet.** The original developer is [NotVeen](https://github.com/NotVeen/RoPilot); existing credits and GPL-3.0 remain in place.
+## Fisher fork
 
-Before switching executables, read [UPGRADING.md](UPGRADING.md). The existing build requires its WebView2 loader DLL; the single-executable pipeline is being validated, not advertised as complete.
+This fork is developed at [ItzRealFisher/RoPilot](https://github.com/ItzRealFisher/RoPilot). The original developer is [NotVeen](https://github.com/NotVeen/RoPilot); existing credits and GPL-3.0 remain in place.
 
-See [CHANGELOG.md](CHANGELOG.md) for confirmed development changes and remaining work.
+See [Releases](../../releases) for downloadable builds, [UPGRADING.md](UPGRADING.md) for safe upgrades and [CHANGELOG.md](CHANGELOG.md) for changes and runtime verification limitations.
