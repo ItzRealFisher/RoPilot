@@ -20,13 +20,18 @@ void AccountManager::Load(const std::string& password, const std::string& salt) 
         m_Password = password;
         m_Salt = salt;
     }
-    m_Accounts.clear();
     std::ifstream file(m_FilePath, std::ios::binary);
-    if (!file.is_open()) return;
+    if (!file.is_open()) {
+        if (std::filesystem::exists(m_FilePath)) m_LoadFailed = true;
+        return;
+    }
+    std::vector<Account> loadedAccounts;
+    std::vector<std::string> loadedGroups;
+    std::map<std::string, GroupLaunchConfig> loadedGroupConfigs;
 
     try {
         std::vector<BYTE> buffer((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-        if (buffer.empty()) return;
+        if (buffer.empty()) throw std::runtime_error("Empty account file");
 
         std::string jsonStr;
         bool decrypted = false;
@@ -68,7 +73,7 @@ void AccountManager::Load(const std::string& password, const std::string& salt) 
                 acc.Info.UserId = item.value("UserId", 0LL);
                 acc.Info.ThumbnailUrl = item.value("ThumbnailUrl", "");
                 acc.Group = item.value("Group", "Ungrouped");
-                m_Accounts.push_back(acc);
+                loadedAccounts.push_back(acc);
             }
         } else if (j.is_object()) {
             if (j.contains("accounts") && j["accounts"].is_array()) {
@@ -87,17 +92,17 @@ void AccountManager::Load(const std::string& password, const std::string& salt) 
                     acc.AntiAFK = item.value("AntiAFK", false);
                     acc.ActiveAntiAFK = acc.AntiAFK;
                     acc.FFlagOptimization = item.value("FFlagOptimization", "Default");
-                    m_Accounts.push_back(acc);
+                    loadedAccounts.push_back(acc);
                 }
             }
             if (j.contains("groups") && j["groups"].is_array()) {
                 for (const auto& groupName : j["groups"]) {
                     if (groupName.is_string()) {
-                        m_Groups.push_back(groupName.get<std::string>());
+                        loadedGroups.push_back(groupName.get<std::string>());
                     }
                 }
             }
-            m_GroupConfigs.clear();
+            loadedGroupConfigs.clear();
             if (j.contains("groupConfigs") && j["groupConfigs"].is_object()) {
                 for (auto& el : j["groupConfigs"].items()) {
                     std::string gName = el.key();
@@ -112,13 +117,20 @@ void AccountManager::Load(const std::string& password, const std::string& salt) 
                         cfg.LowestGraphics = gObj.value("LowestGraphics", false);
                         cfg.AntiAFK = gObj.value("AntiAFK", false);
                         cfg.FFlagOptimization = gObj.value("FFlagOptimization", "Default");
-                        m_GroupConfigs[gName] = cfg;
+                        loadedGroupConfigs[gName] = cfg;
                     }
                 }
             }
+        } else {
+            throw std::runtime_error("Unknown account data format");
         }
+        m_Accounts = std::move(loadedAccounts);
+        m_Groups = std::move(loadedGroups);
+        m_GroupConfigs = std::move(loadedGroupConfigs);
     } catch (...) {
         file.close();
+        m_LoadFailed = true;
+        /* Never replace the encrypted original after a bad load.
         if (std::filesystem::exists(m_FilePath + ".bak")) {
             try {
                 std::filesystem::copy(m_FilePath + ".bak", m_FilePath, std::filesystem::copy_options::overwrite_existing);
@@ -130,6 +142,7 @@ void AccountManager::Load(const std::string& password, const std::string& salt) 
         } else {
             m_LoadFailed = true;
         }
+        */
     }
 }
 
