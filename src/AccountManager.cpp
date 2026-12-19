@@ -130,19 +130,8 @@ void AccountManager::Load(const std::string& password, const std::string& salt) 
     } catch (...) {
         file.close();
         m_LoadFailed = true;
-        /* Never replace the encrypted original after a bad load.
-        if (std::filesystem::exists(m_FilePath + ".bak")) {
-            try {
-                std::filesystem::copy(m_FilePath + ".bak", m_FilePath, std::filesystem::copy_options::overwrite_existing);
-                // Do not call Load() recursively to avoid infinite loop on corrupted backups
-                m_LoadFailed = true;
-            } catch (...) {
-                m_LoadFailed = true;
-            }
-        } else {
-            m_LoadFailed = true;
-        }
-        */
+        // Keep the original ciphertext and any previous backup untouched.
+
     }
 }
 
