@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: windows-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -19,6 +23,26 @@ jobs:
         run: |
           nuget install Microsoft.Web.WebView2 -Version 1.0.3856.49 -OutputDirectory build -NonInteractive
           if (!(Test-Path 'build/Microsoft.Web.WebView2.1.0.3856.49/build/native/x86/WebView2LoaderStatic.lib')) { throw 'WebView2 static loader missing' }
+      - name: Split oversized embedded UI literals for MSVC
+        shell: pwsh
+        run: |
+          @'
+          import pathlib, re
+          for name in ('UI_CSS.h', 'UI_Body.h', 'UI_JS.h'):
+              p = pathlib.Path('src') / name
+              s = p.read_text(encoding='utf-8')
+              def split(m):
+                  tag, body = m.group(1), m.group(2)
+                  chunks = [body[i:i+3500] for i in range(0, len(body), 3500)]
+                  return ' '.join('R"' + tag + '(' + c + ')' + tag + '"' for c in chunks)
+              s = re.sub(r'R"([A-Za-z]+)\((.*?)\)\1"', split, s, flags=re.S)
+              p.write_text(s, encoding='utf-8')
+          p = pathlib.Path('src/IconBase64.h')
+          s = p.read_text(encoding='utf-8')
+          s = re.sub(r'"([A-Za-z0-9+/=]{3500,})"', lambda m: ' '.join('"' + m.group(1)[i:i+3500] + '"' for i in range(0, len(m.group(1)), 3500)), s)
+          p.write_text(s, encoding='utf-8')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'UI literal preparation failed' }
       - name: Build Windows executable
         shell: cmd
         run: |
@@ -28,7 +52,10 @@ jobs:
         shell: pwsh
         run: |
           if (!(Test-Path 'RoPilot.exe')) { throw 'RoPilot.exe missing' }
-          $imports = & dumpbin /dependents RoPilot.exe | Out-String
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x86\dumpbin.exe" | Select-Object -First 1
+          if (!$dumpbin) { throw 'dumpbin missing' }
+          $imports = & $dumpbin.FullName /dependents RoPilot.exe | Out-String
           Write-Host $imports
           if ($imports -match 'WebView2Loader.dll') { throw 'Dynamic loader dependency remains' }
           (Get-FileHash RoPilot.exe -Algorithm SHA256).Hash.ToLower() + '  RoPilot.exe' | Set-Content -Encoding ascii SHA256SUMS.txt
