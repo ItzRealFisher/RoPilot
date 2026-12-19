@@ -10,7 +10,7 @@
 
 using json = nlohmann::json;
 
-std::string Updater::CURRENT_VERSION = "v1.1.0-dev";
+std::string Updater::CURRENT_VERSION = "v1.0.5.1-dev";
 
 // Simple helper for WinHTTP GET
 std::string GetHttpRaw(const std::wstring& domain, const std::wstring& path, const std::wstring& accept) {
