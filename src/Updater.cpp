@@ -10,7 +10,7 @@
 
 using json = nlohmann::json;
 
-std::string Updater::CURRENT_VERSION = "v1.0.5.1";
+std::string Updater::CURRENT_VERSION = "v1.1.0-dev";
 
 // Simple helper for WinHTTP GET
 std::string GetHttpRaw(const std::wstring& domain, const std::wstring& path, const std::wstring& accept) {
@@ -75,7 +75,7 @@ bool IsVersionNewer(const std::string& remote, const std::string& local) {
 
 std::string Updater::CheckForUpdate(std::string& outDownloadUrl) {
     outDownloadUrl = "";
-    std::string resp = GetHttpRaw(L"api.github.com", L"/repos/NotVeen/RoPilot/releases/latest", L"application/vnd.github.v3+json");
+    std::string resp = GetHttpRaw(L"api.github.com", L"/repos/ItzRealFisher/RoPilot/releases/latest", L"application/vnd.github.v3+json");
     if (resp.empty()) return "";
 
     try {
