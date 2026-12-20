@@ -193,7 +193,7 @@ std::string ws2s(const std::wstring& w) {
 void SendStatusMessage(const std::string& msg, bool isError = false);
 void SendSettingsData();
 void UpdateUI();
-void ValidateAllAccountsAsync();
+void ValidateAllAccountsAsync(bool manual = false);
 void TileRobloxWindows(const std::string& mode = "auto");
 
 uint64_t FileTimeToUInt64(const FILETIME& ft) {
@@ -724,6 +724,9 @@ void ProcessWebMessage(const std::string& msg) {
                 SendStatusMessage("Failed to add account. Invalid cookie?", true);
             }
         }
+        else if (action == "recheck_sessions") {
+            ValidateAllAccountsAsync(true);
+        }
         else if (action == "join_all_player") {
             if (!g_running) return;
             const std::string target = j.value("followUsername", "");
@@ -919,7 +922,10 @@ void ProcessWebMessage(const std::string& msg) {
                 } else {
                     int newStatus = 0;
                     if (launchError == "Failed to get Auth Ticket." || launchError == "Failed to get CSRF token.") {
-                        newStatus = 4;
+                        int authStatus = 0;
+                        RobloxAPI::GetUserInfo(cookie, &authStatus);
+                        // A failed ticket/CSRF request is not proof that the session expired.
+                        if (authStatus == 401) newStatus = 4;
                     }
                     g_accountManager.UpdateAccountProcess(cookie, newStatus, 0);
                     if (launchError == "MISMATCH_PLACE_ID") {
@@ -1549,36 +1555,46 @@ void UpdateUI() {
     g_webview->ExecuteScript(script.c_str(), nullptr);
 }
 
-void ValidateAllAccountsAsync() {
+void ValidateAllAccountsAsync(bool manual) {
     static std::atomic<bool> s_isValidating{false};
-    if (s_isValidating.exchange(true)) return;
+    if (s_isValidating.exchange(true)) {
+        if (manual) SendStatusMessage("Session check already in progress.", false);
+        return;
+    }
+    if (manual) SendStatusMessage("Checking saved sessions with Roblox...", false);
 
-    std::thread([]() {
+    std::thread([manual]() {
+        int valid = 0, rejected = 0, unknown = 0;
         auto accounts = g_accountManager.GetAccounts();
         for (const auto& acc : accounts) {
             if (!g_running) break;
-            auto info = RobloxAPI::GetUserInfo(acc.Cookie);
-            if (info.UserId == 0) {
-                // Invalid or expired cookie!
-                if (acc.Status != 4) {
-                    g_accountManager.UpdateAccountProcess(acc.Cookie, 4, 0);
-                    PostMessage(g_hWnd, WM_APP + 2, 0, 0);
-                }
-            } else {
-                bool changed = false;
-                if (acc.Status == 4) {
-                    g_accountManager.UpdateAccountProcess(acc.Cookie, 0, 0);
-                    changed = true;
-                }
+            int authStatus = 0;
+            auto info = RobloxAPI::GetUserInfo(acc.Cookie, &authStatus);
+            bool changed = false;
+            if (authStatus == 401) {
+                ++rejected;
+                changed = g_accountManager.UpdateOfflineSessionStatus(acc.Cookie, false);
+            } else if (authStatus == 200 && info.UserId > 0 && info.UserId == acc.Info.UserId && !info.Username.empty()) {
+                ++valid;
+                changed = g_accountManager.UpdateOfflineSessionStatus(acc.Cookie, true);
+                if (info.ThumbnailUrl.empty()) info.ThumbnailUrl = acc.Info.ThumbnailUrl;
+                if (info.DisplayName.empty()) info.DisplayName = acc.Info.DisplayName;
                 if (info.ThumbnailUrl != acc.Info.ThumbnailUrl || info.Username != acc.Info.Username || info.DisplayName != acc.Info.DisplayName) {
                     g_accountManager.UpdateAccountInfo(acc.Cookie, info);
                     changed = true;
                 }
-                if (changed) {
-                    PostMessage(g_hWnd, WM_APP + 2, 0, 0);
-                }
+            } else {
+                // Timeout, rate limit, challenge, service error or unexpected payload:
+                // leave the saved session and process status entirely unchanged.
+                ++unknown;
             }
+            if (changed) PostMessage(g_hWnd, WM_APP + 2, 0, 0);
             Sleep(200);
+        }
+        if (manual && g_running) {
+            SendStatusMessage("Session check: " + std::to_string(valid) + " valid, " +
+                std::to_string(rejected) + " rejected by Roblox, " + std::to_string(unknown) +
+                " inconclusive (unchanged).", false);
         }
         s_isValidating = false;
     }).detach();

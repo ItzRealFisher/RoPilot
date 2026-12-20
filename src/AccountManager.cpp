@@ -367,6 +367,20 @@ void AccountManager::UpdateAccountProcess(const std::string& cookie, int status,
     }
 }
 
+bool AccountManager::UpdateOfflineSessionStatus(const std::string& cookie, bool authenticated) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    for (auto& acc : m_Accounts) {
+        if (acc.Cookie != cookie) continue;
+        // Session checks must not detach live processes or cancel pending launches/rejoins.
+        if (acc.ProcessId != 0 || (acc.Status != 0 && acc.Status != 4)) return false;
+        const int next = authenticated ? 0 : 4;
+        if (acc.Status == next) return false;
+        acc.Status = next;
+        return true;
+    }
+    return false;
+}
+
 void AccountManager::UpdateAccountGameName(const std::string& cookie, const std::string& gameName) {
     std::lock_guard<std::mutex> lock(m_mutex);
     for (auto& acc : m_Accounts) {

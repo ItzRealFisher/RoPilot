@@ -27,7 +27,8 @@ inline const std::string UI_DASHBOARD = R"DASH(
     const check = btn("Check for updates",()=>{version.textContent="Checking GitHub…";send({action:"check_update"});});
     const install = btn("Install update",()=>send({action:"start_update"})); install.style.display="none";
     const versionControls = el("div",null,"display:flex;align-items:center;gap:7px;flex-wrap:wrap");
-    versionControls.append(version,check,install);top.append(versionControls);
+    const recheck = btn("Recheck sessions",()=>send({action:"recheck_sessions"}));
+    versionControls.append(version,check,install,recheck);top.append(versionControls);
     const row = el("div",null,"display:flex;align-items:center;gap:8px;flex-wrap:wrap");
     const account = el("select",null,controlStyle+";flex:1;min-width:125px");account.setAttribute("aria-label","Account");
     const mode = el("select",null,controlStyle+";flex:1;min-width:125px");mode.setAttribute("aria-label","Launch method");

@@ -54,7 +54,8 @@ namespace RobloxAPI {
         return "";
     }
 
-    std::string HttpRequest(const std::wstring& method, const std::wstring& host, const std::wstring& path, const std::string& cookie, const std::string& extraHeaders, const std::string& body, std::string* outHeaders) {
+    std::string HttpRequest(const std::wstring& method, const std::wstring& host, const std::wstring& path, const std::string& cookie, const std::string& extraHeaders, const std::string& body, std::string* outHeaders, int* outStatus) {
+        if (outStatus) *outStatus = 0;
         HINTERNET hSession = WinHttpOpen(L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
         if (!hSession) return "";
 
@@ -104,6 +105,13 @@ namespace RobloxAPI {
         }
 
         if (bResults) {
+            if (outStatus) {
+                DWORD code = 0, size = sizeof(code);
+                if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                        WINHTTP_HEADER_NAME_BY_INDEX, &code, &size, WINHTTP_NO_HEADER_INDEX)) {
+                    *outStatus = static_cast<int>(code);
+                }
+            }
             // Get Headers if requested
             if (outHeaders) {
                 DWORD dwSize = 0;
@@ -370,11 +378,13 @@ namespace RobloxAPI {
         return false;
     }
 
-    UserInfo GetUserInfo(const std::string& cookie) {
+    UserInfo GetUserInfo(const std::string& cookie, int* outAuthStatus) {
         UserInfo info;
-        // 1. Get UserId and Username
-        std::string authapi = HttpRequest(L"GET", L"users.roblox.com", L"/v1/users/authenticated", cookie, "", "", nullptr);
-        if (!authapi.empty()) {
+        int authStatus = 0;
+        // Distinguish a confirmed authentication rejection from transport/service failures.
+        std::string authapi = HttpRequest(L"GET", L"users.roblox.com", L"/v1/users/authenticated", cookie, "", "", nullptr, &authStatus);
+        if (outAuthStatus) *outAuthStatus = authStatus;
+        if (authStatus == 200 && !authapi.empty()) {
             try {
                 auto j = json::parse(authapi);
                 if (j.contains("id")) info.UserId = j["id"].get<long long>();

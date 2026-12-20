@@ -11,7 +11,7 @@ namespace RobloxAPI {
         std::string ThumbnailUrl;
     };
 
-    std::string HttpRequest(const std::wstring& method, const std::wstring& host, const std::wstring& path, const std::string& cookie, const std::string& extraHeaders = "", const std::string& body = "", std::string* outHeaders = nullptr);
+    std::string HttpRequest(const std::wstring& method, const std::wstring& host, const std::wstring& path, const std::string& cookie, const std::string& extraHeaders = "", const std::string& body = "", std::string* outHeaders = nullptr, int* outStatus = nullptr);
 
     std::wstring s2ws(const std::string& str);
     std::string GetCSRFToken(const std::string& cookie);
@@ -39,7 +39,7 @@ namespace RobloxAPI {
 
     AccountOverviewData GetAccountOverview(const std::string& cookie, long long userId);
 
-    UserInfo GetUserInfo(const std::string& cookie);
+    UserInfo GetUserInfo(const std::string& cookie, int* outAuthStatus = nullptr);
 
     bool ResolveLink(const std::string& cookie, const std::string& link, std::string& outPlaceId, std::string& outError);
 

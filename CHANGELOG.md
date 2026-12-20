@@ -1,3 +1,13 @@
+# RoPilot v1.1.4
+
+- Fix incorrect Invalid Cookie statuses caused by timeouts, rate limits, service errors, or malformed responses. Only an HTTP 401 from Roblox's authenticated-user endpoint marks an offline session invalid.
+- Preserve running process associations and pending launches during background checks.
+- Recheck sessions manually from Quick Launch; report valid, rejected and inconclusive checks.
+- Do not label authentication-ticket or CSRF failures as invalid sessions without a separate authentication rejection.
+- Keep account storage format and encryption unchanged. This cannot restore genuinely revoked sessions or moderated accounts.
+
+---
+
 # RoPilot v1.1.3
 
 - Add "Join ItzOnlyFisher" for the selected offline account.
